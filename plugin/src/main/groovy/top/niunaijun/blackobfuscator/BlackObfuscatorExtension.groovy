@@ -6,6 +6,10 @@ class BlackObfuscatorExtension {
     int depth = 1
     String[] obfClass = []
     String[] blackClass = []
+    long seed = 20260331L
+    boolean failOnError = true
+    int maxMethodInsns = 8000
+    String reportFile
 
     BlackObfuscatorExtension(Project project) {
 
@@ -19,6 +23,10 @@ class BlackObfuscatorExtension {
                 ", depth=" + depth +
                 ", obfClass=" + Arrays.toString(obfClass) +
                 ", blackClass=" + Arrays.toString(blackClass) +
+                ", seed=" + seed +
+                ", failOnError=" + failOnError +
+                ", maxMethodInsns=" + maxMethodInsns +
+                ", reportFile='" + reportFile + '\'' +
                 '}';
     }
 }

@@ -1,37 +1,37 @@
-apply plugin: 'groovy'
-//apply plugin: 'maven'
-apply plugin: 'com.github.dcendents.android-maven'
+plugins {
+    id 'groovy'
+    id 'java-gradle-plugin'
+    id 'maven-publish'
+}
 
-group='top.niunaijun.blackobfuscator'
-dependencies {
-    implementation "com.android.tools.build:gradle:3.3.1"
-    implementation "com.android.tools.build:transform-api:1.5.0"
-    implementation "commons-io:commons-io:2.5"
-    //gradle sdk
-    implementation gradleApi()
-    //groovy sdk
-    implementation localGroovy()
-    implementation "com.github.CodingGay.BlackObfuscator:dex-tools:2.2"
+group = 'top.niunaijun.blackobfuscator'
+version = '1.1.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
 }
 
 repositories {
+    mavenLocal()
+    google()
     mavenCentral()
-    maven {
-        url uri('localRepo')
-    }
+    maven { url 'https://jitpack.io' }
 }
 
-group='top.niunaijun.blackobfuscator'
-version='1.0.0'
-//uploadArchives {
-//    repositories {
-//        mavenDeployer {
-//            //提交到远程服务器：
-//            // repository(url: "http://www.xxx.com/repos") {
-//            //    authentication(userName: "admin", password: "admin")
-//            // }
-//            //本地的Maven地址设置为E:/Maven
-//            repository(url: uri('../localRepo'))
-//        }
-//    }
-//}
+def engineVersion = findProperty("blackObfuscatorEngineVersion") ?: "2.4.0-SNAPSHOT"
+
+dependencies {
+    compileOnly "com.android.tools.build:gradle:8.2.2"
+    implementation "commons-io:commons-io:2.21.0"
+    implementation "com.github.CodingGay.BlackObfuscator:dex-tools:${engineVersion}"
+}
+
+gradlePlugin {
+    plugins {
+        blackObfuscator {
+            id = 'top.niunaijun.blackobfuscator'
+            implementationClass = 'top.niunaijun.blackobfuscator.ObfPlugin'
+        }
+    }
+}

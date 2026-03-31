@@ -1,113 +1,108 @@
 package top.niunaijun.blackobfuscator
 
-import com.android.build.gradle.AppExtension
-import com.android.build.gradle.api.ApplicationVariant
-import com.android.build.gradle.internal.api.ReadOnlyProductFlavor
-import com.android.build.gradle.internal.dsl.BuildType
-import com.android.build.gradle.internal.dsl.ProductFlavor
-import com.android.build.gradle.internal.tasks.DexMergingTask
-import org.gradle.api.*
-import org.gradle.api.internal.file.DefaultFilePropertyFactory
-import top.niunaijun.blackobfuscator.core.ObfDex
+import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.api.variant.CanMinifyCode
+import com.android.build.api.variant.ApplicationVariant
+import com.android.build.gradle.internal.scope.InternalMultipleArtifactType
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.api.Task
+import org.gradle.api.tasks.TaskProvider
+import top.niunaijun.blackobfuscator.task.BlackObfuscateDexTask
 
-public class ObfPlugin implements Plugin<Project> {
-    private String PLUGIN_NAME = "BlackObfuscator"
-    private Project mProject
-    public static BlackObfuscatorExtension sObfuscatorExtension
-    public Map<String, String> mTaskMapping = new HashMap<>()
+import java.util.Arrays
 
+class ObfPlugin implements Plugin<Project> {
+    static final String PLUGIN_NAME = "BlackObfuscator"
+    static BlackObfuscatorExtension sObfuscatorExtension
+
+    @Override
     void apply(Project project) {
-        this.mProject = project
-        def android = project.extensions.findByType(AppExtension)
-        project.configurations.create(PLUGIN_NAME).extendsFrom(project.configurations.implementation)
         sObfuscatorExtension = project.extensions.create(PLUGIN_NAME, BlackObfuscatorExtension, project)
 
-        mTaskMapping.clear()
-        project.afterEvaluate {
-            System.out.println("=====BlackObfuscator=====")
-            System.out.println(sObfuscatorExtension.toString())
-            System.out.println("=========================")
+        ApplicationAndroidComponentsExtension androidComponents =
+                project.extensions.findByType(ApplicationAndroidComponentsExtension)
+        if (androidComponents == null) {
+            project.logger.warn("[BlackObfuscator] Android application plugin not found, skip configuration.")
+            return
         }
 
-        project.afterEvaluate { ->
+        androidComponents.onVariants(androidComponents.selector().all()) { ApplicationVariant variant ->
             if (!sObfuscatorExtension.enabled) {
                 return
             }
-            def action = new Action<Task>() {
-                @Override
-                void execute(Task task) {
-                    task.getOutputs().getFiles().collect().each() { element ->
-                        def file = new File(element.toString())
-                        ObfDex.obf(file.getAbsolutePath(),
-                                sObfuscatorExtension.depth,
-                                sObfuscatorExtension.obfClass,
-                                sObfuscatorExtension.blackClass,
-                                mTaskMapping.get(task.name))
-                    }
+            String variantName = variant.name
+            String variantCap = upperCaseFirst(variantName)
+            TaskProvider<BlackObfuscateDexTask> obfTask = project.tasks.register(
+                    "blackObfuscate${variantCap}Dex",
+                    BlackObfuscateDexTask
+            ) { task ->
+                task.group = "blackobfuscator"
+                task.description = "Run BlackObfuscator on dex artifacts for ${variantName}"
+                task.depth.set(sObfuscatorExtension.depth)
+                task.seed.set(sObfuscatorExtension.seed)
+                task.maxMethodInsns.set(sObfuscatorExtension.maxMethodInsns)
+                task.failOnError.set(sObfuscatorExtension.failOnError)
+                task.obfClass.set(Arrays.asList(sObfuscatorExtension.obfClass ?: new String[0]))
+                task.blackClass.set(Arrays.asList(sObfuscatorExtension.blackClass ?: new String[0]))
+                task.dexInputDirs.from(resolveDexArtifacts(variant))
+                if (variant instanceof CanMinifyCode && ((CanMinifyCode) variant).isMinifyEnabled()) {
+                    task.mappingFile.set(variant.artifacts.get(SingleArtifact.OBFUSCATION_MAPPING_FILE.INSTANCE))
                 }
-            }
-            List<Task> tasks = new ArrayList<>()
-            if (android != null) {
-                android.applicationVariants.all(new Action<ApplicationVariant>() {
-                    @Override
-                    void execute(ApplicationVariant applicationVariant) {
-                        File mappingFile = null
-                        if (applicationVariant.buildType.minifyEnabled) {
-                            mappingFile = applicationVariant.mappingFile
-                        }
-                        def buildType = upperCaseFirst(applicationVariant.buildType.name)
-                        boolean empty = true
-                        for (ReadOnlyProductFlavor flavor : applicationVariant.productFlavors) {
-                            def flavorName = upperCaseFirst(applicationVariant.flavorName)
-                            addOtherTask(tasks, flavorName, buildType, mappingFile)
-                            empty = false
-                            break
-                        }
-                        if (empty) {
-                            addOtherTask(tasks, "", buildType, mappingFile)
-                        }
-                    }
-                })
-            }
 
-            for (Task task : tasks) {
-                task.doLast(action)
+                if (sObfuscatorExtension.reportFile != null && sObfuscatorExtension.reportFile.trim().length() > 0) {
+                    task.reportFile.set(project.layout.projectDirectory.file(sObfuscatorExtension.reportFile))
+                } else {
+                    task.reportFile.set(project.layout.buildDirectory.file("reports/blackobfuscator/${variantName}.json"))
+                }
+                task.markerFile.set(project.layout.buildDirectory.file("intermediates/blackobfuscator/${variantName}/done.marker"))
             }
-            if (tasks.isEmpty()) {
-                System.err.println("This gradle version is not applicable. Please submit issues in https://github.com/CodingGay/BlackObfuscator-ASPlugin")
-            }
+            wireTaskGraph(project, variantCap, obfTask)
+        }
+
+        project.afterEvaluate {
+            project.logger.lifecycle("=====BlackObfuscator=====")
+            project.logger.lifecycle(sObfuscatorExtension.toString())
+            project.logger.lifecycle("=========================")
         }
     }
 
-    private void addOtherTask(List<Task> tasks, String name, String buildType, File mappingFile) {
-        addTask("mergeDex${name}${buildType}", tasks, mappingFile)
-        addTask("mergeLibDex${name}${buildType}", tasks, mappingFile)
-        addTask("mergeProjectDex${name}${buildType}", tasks, mappingFile)
-        addTask("transformDexArchiveWithDexMergerFor${name}${buildType}", tasks, mappingFile)
-        addTask("minify${name}${buildType}WithR8", tasks, mappingFile)
+    private Object resolveDexArtifacts(ApplicationVariant variant) {
+        Object artifacts = variant.artifacts
+        try {
+            return artifacts.getAll(InternalMultipleArtifactType.DEX.INSTANCE)
+        } catch (MissingMethodException ignored) {
+            // AGP analytics wrapper exposes only public MultipleArtifact API.
+            // Fallback to underlying ArtifactsImpl to reach internal DEX artifact.
+            Object delegate = artifacts.metaClass.hasProperty(artifacts, "delegate") ? artifacts.delegate : null
+            if (delegate != null) {
+                return delegate.getAll(InternalMultipleArtifactType.DEX.INSTANCE)
+            }
+            throw ignored
+        }
+    }
 
-        println("$name$buildType mappingFile $mappingFile")
+    private void wireTaskGraph(Project project, String variantCap, TaskProvider<BlackObfuscateDexTask> taskProvider) {
+        bindTaskDependency(project, "assemble${variantCap}", taskProvider)
+        bindTaskDependency(project, "bundle${variantCap}", taskProvider)
+        bindTaskDependency(project, "package${variantCap}", taskProvider)
+        bindTaskDependency(project, "package${variantCap}Bundle", taskProvider)
+        bindTaskDependency(project, "package${variantCap}UniversalApk", taskProvider)
+    }
+
+    private void bindTaskDependency(Project project, String taskName, TaskProvider<BlackObfuscateDexTask> taskProvider) {
+        project.tasks.matching { Task task -> task.name == taskName }.configureEach { Task task ->
+            task.dependsOn(taskProvider)
+        }
     }
 
     private String upperCaseFirst(String val) {
+        if (val == null || val.isEmpty()) {
+            return ""
+        }
         char[] arr = val.toCharArray()
         arr[0] = Character.toUpperCase(arr[0])
         return new String(arr)
-    }
-
-    private void addTask(String name, List<Task> tasks, File mappingFile) {
-        try {
-            //Protected code
-            Task task = mProject.tasks.getByName(name)
-            if (!tasks.contains(task)) {
-                tasks.add(task)
-                if (mappingFile != null) {
-                    mTaskMapping.put(task.name, mappingFile.absolutePath)
-                }
-                println("add Task $name")
-            }
-        } catch(UnknownTaskException e1) {
-            //Catch block
-        }
     }
 }

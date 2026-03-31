@@ -20,8 +20,12 @@
 
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
+.DS_Store
 app/.DS_Store
+plugin/.DS_Store
 .gradle/*
+plugin/.gradle/
 .idea/*
 gradle/.DS_Store
+localRepo/.DS_Store
 build/

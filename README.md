@@ -1,76 +1,99 @@
-# DEX控制流混淆插件版 · BlackObfuscator-ASPlugin
+# DEX 控制流混淆插件版 · BlackObfuscator-ASPlugin
 
 **[English Version](README_EN.md)**
 
-![](https://img.shields.io/badge/language-java-brightgreen.svg)
+本项目为 [BlackObfuscator](https://github.com/CodingGay/BlackObfuscator) 的 Android Studio/Gradle 插件版。  
+当前版本已针对 `AGP 8 + R8(minifyEnabled=true)` 场景做稳定化改造，执行阶段固定为 **R8 后处理 Dex**。
 
-本项目为 [BlackObfuscator](https://github.com/CodingGay/BlackObfuscator) 的Android Studio插件版，支持打包自动化混淆。功能及介绍方面请查看 [BlackObfuscator](https://github.com/CodingGay/BlackObfuscator) 源项目
+## 版本基线
+- AGP: `8.0+`
+- JDK: `17+`（推荐使用 Android Studio 自带 JBR）
+- Gradle: `8.2+`
 
-## 注意事项
-- 首要注意：[BlackObfuscator](https://github.com/CodingGay/BlackObfuscator) 内的注意事项
-- 若打包报错或者无效请提供 ```./gradlew tasks --all``` 信息
+## 插件能力
+- 基于 Android Components API 注册任务，避免旧任务名 `doLast` 注入方式
+- 每个 variant 仅执行一次混淆任务（`blackObfuscate<Variant>Dex`）
+- `@CacheableTask` + Worker API（进程隔离）提升稳定性并避免 ASM 类加载冲突
+- 支持 configuration cache / build cache
+- 输出 JSON 报告（默认路径：`build/reports/blackobfuscator/<variant>.json`）
 
 ## 使用方式
 
-### 准备
+### 1) repositories / plugin
+```gradle
+pluginManagement {
+    repositories {
+        mavenLocal() // 若使用本地 SNAPSHOT 引擎，必须加
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+        maven { url 'https://jitpack.io' }
+    }
+}
+```
 
-#### Step 1. 根目录Gradle文件加入
-```gradle
-repositories {
-    ...
-    // 加入仓库
-    maven { url 'https://jitpack.io' }
-}
-dependencies {
-    ...
-    classpath "com.github.CodingGay:BlackObfuscator-ASPlugin:3.9"
-}
-```
-#### Step 2. app模块加入plugin
-```gradle
-...
-apply plugin: 'com.android.application'
-// 加入
-apply plugin: 'top.niunaijun.blackobfuscator'
-```
-或者你的是这样的
 ```gradle
 plugins {
     id 'com.android.application'
-    // 加入
     id 'top.niunaijun.blackobfuscator'
 }
 ```
-#### Step 3. 添加混淆配置
+
+### 2) 插件配置 DSL
 ```gradle
-android {
-    ...
-
-    defaultConfig {
-       ...
-    }
-}
-
-// 加入混淆配置
 BlackObfuscator {
-    // 是否启用
     enabled true
-    // 混淆深度
     depth 2
-    // 需要混淆的包或者类(匹配前面一段)
-    obfClass = ["top.niunaijun", "com.abc"]
-    // blackClass中的包或者类不会进行混淆(匹配前面一段)
-    blackClass = ["top.niunaijun.black"]
-}
+    obfClass = ["com.yourapp.feature", "com.yourapp.core"]
+    blackClass = ["com.yourapp.safe"]
 
-dependencies {
-    ...
+    // 新增可选项
+    seed = 20260331L
+    failOnError = true
+    maxMethodInsns = 8000
+    reportFile = "build/reports/blackobfuscator/release.json"
 }
 ```
-#### Step 4. Clean一次项目，打包即可自动混淆
 
+字段说明：
+- `enabled`: 是否启用
+- `depth`: 混淆深度
+- `obfClass`: 需要混淆的包/类前缀
+- `blackClass`: 黑名单（不混淆）包/类前缀
+- `seed`: 固定随机种子（可复现）
+- `failOnError`: 失败策略（默认 `true`，fail-fast）
+- `maxMethodInsns`: 方法指令阈值（超阈值自动跳过）
+- `reportFile`: 报告输出路径（相对 app module）
 
-### License
+## 本地联调（推荐）
+
+如果你在本地同时开发 `BlackObfuscator` 引擎仓和本插件仓：
+
+1. 在引擎仓发布到本地 Maven
+```bash
+./gradlew publishToMavenLocal -x test
+```
+
+2. 在本仓 `gradle.properties` 中指定版本
+```properties
+blackObfuscatorEngineVersion=2.4.0-SNAPSHOT
+```
+
+3. 构建验证
+```bash
+./gradlew :app:assembleRelease
+./gradlew :app:assembleDebug
+```
+
+## 常见问题
+- `Could not find dex-tools:2.4.0-SNAPSHOT`  
+  原因：`pluginManagement.repositories` 未包含 `mavenLocal()`。
+- `minify + 插件直接崩溃`  
+  当前版本已通过 Worker 进程隔离规避 ASM 类加载冲突。
+- 规则无效或混淆范围异常  
+  请优先检查 `obfClass/blackClass` 前缀是否正确，并查看 JSON 报告中的 `skippedReasons/failures`。
+
+## License
 
 > ```
 > Copyright 2021 Milk
