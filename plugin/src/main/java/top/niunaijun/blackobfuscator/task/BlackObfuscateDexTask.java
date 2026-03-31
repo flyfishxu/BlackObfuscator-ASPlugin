@@ -19,6 +19,7 @@ import org.gradle.workers.WorkParameters;
 import org.gradle.workers.WorkerExecutor;
 import top.niunaijun.blackobfuscator.core.ObfDex;
 import top.niunaijun.obfuscator.ObfuscationReport;
+import top.niunaijun.obfuscator.SeedRotation;
 
 import javax.inject.Inject;
 import java.io.File;
@@ -40,6 +41,18 @@ public abstract class BlackObfuscateDexTask extends DefaultTask {
 
     @Input
     public abstract Property<Long> getSeed();
+
+    @Input
+    public abstract Property<Boolean> getEnableKeyRotation();
+
+    @Input
+    public abstract Property<String> getRotationKey();
+
+    @Input
+    public abstract Property<String> getRotationScope();
+
+    @Input
+    public abstract Property<String> getVariantName();
 
     @Input
     public abstract Property<Integer> getMaxMethodInsns();
@@ -82,6 +95,10 @@ public abstract class BlackObfuscateDexTask extends DefaultTask {
             params.getInputDirs().set(inputDirs);
             params.getDepth().set(getDepth());
             params.getSeed().set(getSeed());
+            params.getEnableKeyRotation().set(getEnableKeyRotation());
+            params.getRotationKey().set(getRotationKey());
+            params.getRotationScope().set(getRotationScope());
+            params.getVariantName().set(getVariantName());
             params.getMaxMethodInsns().set(getMaxMethodInsns());
             params.getFailOnError().set(getFailOnError());
             params.getObfClass().set(getObfClass());
@@ -100,6 +117,14 @@ public abstract class BlackObfuscateDexTask extends DefaultTask {
         Property<Integer> getDepth();
 
         Property<Long> getSeed();
+
+        Property<Boolean> getEnableKeyRotation();
+
+        Property<String> getRotationKey();
+
+        Property<String> getRotationScope();
+
+        Property<String> getVariantName();
 
         Property<Integer> getMaxMethodInsns();
 
@@ -121,6 +146,7 @@ public abstract class BlackObfuscateDexTask extends DefaultTask {
         public void execute() {
             Parameters p = getParameters();
             ObfuscationReport merged = new ObfuscationReport();
+            long effectiveSeed = computeEffectiveSeed(p);
 
             for (File inputDir : p.getInputDirs().get()) {
                 ObfDex.ObfRequest request = new ObfDex.ObfRequest(
@@ -129,7 +155,7 @@ public abstract class BlackObfuscateDexTask extends DefaultTask {
                         p.getObfClass().get().toArray(new String[0]),
                         p.getBlackClass().get().toArray(new String[0]),
                         p.getMappingFile().getOrNull(),
-                        p.getSeed().get(),
+                        effectiveSeed,
                         p.getMaxMethodInsns().get(),
                         p.getFailOnError().get()
                 );
@@ -140,6 +166,18 @@ public abstract class BlackObfuscateDexTask extends DefaultTask {
             merged.markFinished();
             writeReport(merged, p.getReportFile().get());
             writeMarker(p.getMarkerFile().get());
+        }
+
+        private long computeEffectiveSeed(Parameters p) {
+            long baseSeed = p.getSeed().get();
+            if (!p.getEnableKeyRotation().getOrElse(false)) {
+                return baseSeed;
+            }
+            String rotationKey = p.getRotationKey().getOrElse("");
+            String rotationScope = p.getRotationScope().getOrElse("variant");
+            String variantName = p.getVariantName().getOrElse("");
+            String normalizedScope = rotationScope + ":" + variantName;
+            return SeedRotation.deriveSeed(baseSeed, rotationKey, normalizedScope);
         }
 
         private void mergeReport(ObfuscationReport target, ObfuscationReport source) {

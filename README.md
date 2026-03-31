@@ -49,6 +49,9 @@ BlackObfuscator {
 
     // 新增可选项
     seed = 20260331L
+    enableKeyRotation = true
+    rotationKey = "2026Q2-release"
+    rotationScope = "variant"
     failOnError = true
     maxMethodInsns = 8000
     reportFile = "build/reports/blackobfuscator/release.json"
@@ -61,6 +64,9 @@ BlackObfuscator {
 - `obfClass`: 需要混淆的包/类前缀
 - `blackClass`: 黑名单（不混淆）包/类前缀
 - `seed`: 固定随机种子（可复现）
+- `enableKeyRotation`: 是否启用密钥轮换（默认 `false`）
+- `rotationKey`: 轮换密钥（建议每个发布周期变更）
+- `rotationScope`: 轮换作用域标签（默认 `variant`，会和 variant 名一起参与 seed 派生）
 - `failOnError`: 失败策略（默认 `true`，fail-fast）
 - `maxMethodInsns`: 方法指令阈值（超阈值自动跳过）
 - `reportFile`: 报告输出路径（相对 app module）

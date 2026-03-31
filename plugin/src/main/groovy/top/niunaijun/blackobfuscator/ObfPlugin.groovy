@@ -42,6 +42,10 @@ class ObfPlugin implements Plugin<Project> {
                 task.description = "Run BlackObfuscator on dex artifacts for ${variantName}"
                 task.depth.set(sObfuscatorExtension.depth)
                 task.seed.set(sObfuscatorExtension.seed)
+                task.enableKeyRotation.set(sObfuscatorExtension.enableKeyRotation)
+                task.rotationKey.set(sObfuscatorExtension.rotationKey ?: "")
+                task.rotationScope.set(sObfuscatorExtension.rotationScope ?: "variant")
+                task.variantName.set(variantName)
                 task.maxMethodInsns.set(sObfuscatorExtension.maxMethodInsns)
                 task.failOnError.set(sObfuscatorExtension.failOnError)
                 task.obfClass.set(Arrays.asList(sObfuscatorExtension.obfClass ?: new String[0]))
